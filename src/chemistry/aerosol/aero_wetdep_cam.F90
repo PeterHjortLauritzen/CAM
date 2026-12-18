@@ -781,9 +781,11 @@ contains
                    ! when ma_convproc_intr is used, convective in-cloud wet removal is done there
                    ! the convective (total and deep) precip-evap-resuspension includes in- and below-cloud
                    ! contributions
-                   ! so pass the below-cloud contribution to ma_convproc_intr
-                   qsrflx_mzaer2cnvpr(1:ncol,mm,1) = sflxec(  1:ncol)
-                   qsrflx_mzaer2cnvpr(1:ncol,mm,2) = sflxecdp(1:ncol)
+                   ! aero_convproc_intr has already run and returned its part in
+                   ! qsrflx_mzaer2cnvpr; add the below-cloud contribution here and
+                   ! write SFSEC/SFSED once, after the bins loop
+                   qsrflx_mzaer2cnvpr(1:ncol,mm,1) = qsrflx_mzaer2cnvpr(1:ncol,mm,1) + sflxec(  1:ncol)
+                   qsrflx_mzaer2cnvpr(1:ncol,mm,2) = qsrflx_mzaer2cnvpr(1:ncol,mm,2) + sflxecdp(1:ncol)
 
                 end if
              end if
@@ -792,6 +794,25 @@ contains
        end do phase_loop
 
     end do bins_loop
+
+    if (convproc_do_aer) then
+       ! write the convective precip-evap resuspension fluxes once:
+       ! convproc part (returned by aero_convproc_intr) + below-cloud part (added above)
+       do m = 1,aero_props%nbins()
+          do l = 0,aero_props%nspecies(m)
+             mm = aero_props%indexer(m,l)
+             if (l == 0) then   ! number
+                call aero_props%num_names(m, aname, cname)
+             else
+                call aero_props%mmr_names(m,l, aname, cname)
+             end if
+             call outfld( trim(aname)//'SFSEC', qsrflx_mzaer2cnvpr(:,mm,1), pcols, lchnk )
+             if ( deepconv_wetdep_history ) then
+                call outfld( trim(aname)//'SFSED', qsrflx_mzaer2cnvpr(:,mm,2), pcols, lchnk )
+             end if
+          end do
+       end do
+    end if
 
     nullify(aero_state)
 

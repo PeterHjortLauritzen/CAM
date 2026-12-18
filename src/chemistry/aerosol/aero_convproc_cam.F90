@@ -309,7 +309,10 @@ contains
       real(r8), intent(in) :: ztodt                          ! model physics timestep [s]
 
       integer,  intent(in)    :: nsrflx_mzaer2cnvpr
-      real(r8), intent(in)    :: qsrflx_mzaer2cnvpr(pcols,ncnstaer,nsrflx_mzaer2cnvpr)
+      ! on return holds the convproc part of the convective precip-evap resuspension
+      ! fluxes, SFSEC (:,:,1) and SFSED (:,:,2); aero_wetdep_tend adds the below-cloud
+      ! part and writes the SFSEC/SFSED history fields once, after its bins loop
+      real(r8), intent(inout) :: qsrflx_mzaer2cnvpr(pcols,ncnstaer,nsrflx_mzaer2cnvpr)
       real(r8), intent(inout) :: aerdepwetis(pcols,pcnst)  ! aerosol wet deposition (interstitial)
       real(r8), intent(inout) :: dcondt_resusp3d(ncnstaer,pcols,pver)
 
@@ -355,9 +358,6 @@ contains
 
             mm = aero_props%indexer(m,l)
             ndx = aer_cnst_ndx(mm)
-
-            sflxec(1:ncol,mm) = qsrflx_mzaer2cnvpr(1:ncol,mm,1)
-            sflxed(1:ncol,mm) = qsrflx_mzaer2cnvpr(1:ncol,mm,2)
 
             applytend = .false.
             if ( ndx > 0 ) then
@@ -432,11 +432,14 @@ contains
 
                if (ndx>0) call outfld( trim(cnst_name_extd(1,mm))//'SFWETC', aerdepwetis(:,ndx), pcols, lchnk )
                call outfld( trim(cnst_name_extd(1,mm))//'SFSIC', sflxic(:,mm), pcols, lchnk )
-               call outfld( trim(cnst_name_extd(1,mm))//'SFSEC', sflxec(:,mm), pcols, lchnk )
+
+               ! return the convproc part of the precip-evap resuspension to the caller;
+               ! SFSEC/SFSED are written in aero_wetdep_tend after the below-cloud part is added
+               qsrflx_mzaer2cnvpr(1:ncol,mm,1) = sflxec(1:ncol,mm)
+               qsrflx_mzaer2cnvpr(1:ncol,mm,2) = sflxed(1:ncol,mm)
 
                if ( deepconv_wetdep_history ) then
                   call outfld( trim(cnst_name_extd(1,mm))//'SFSID', sflxid(:,mm), pcols, lchnk )
-                  call outfld( trim(cnst_name_extd(1,mm))//'SFSED', sflxed(:,mm), pcols, lchnk )
                end if
             end do
          end do
