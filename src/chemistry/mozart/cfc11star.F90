@@ -31,7 +31,12 @@ module cfc11star
   integer :: indices(ncfcs)
   integer :: inv_indices(ncfcs)
   
-  real(r8) :: rel_rf(ncfcs)
+  ! mass-mixing-ratio weights: (radiative efficiency relative to CFC11) * (mw_cfc11/mw_species)
+  real(r8) :: mmr_wgt(ncfcs)
+
+  ! molecular weight of CFC11 (CFCl3, g/mole) -- consistent with chemistry mechanisms
+  real(r8), parameter :: mw_cfc11 = 137.367503_r8
+
   character(len=8), parameter :: species(ncfcs) = &
     (/ 'CFC11   ','CFC113  ','CFC114  ','CFC115  ','CCL4    ','CH3CCL3 ','CH3CL   ','HCFC22  ',&
        'HCFC141B','HCFC142B','CF2CLBR ','CF3BR   ','H2402   ','HALONS  ' /)
@@ -42,18 +47,26 @@ contains
 !---------------------------------------------------------------------------------
   subroutine register_cfc11star
 
+    use constituents, only : cnst_mw
+    use chem_mods,    only : fix_mass
+
     implicit none
 
     integer :: m
+    real(r8) :: rel_rf
+    real(r8) :: mw_spc
 
     real(r8), parameter :: cfc_rf(ncfcs) = &
       (/  0.25_r8,   0.30_r8,   0.31_r8,   0.18_r8,   0.13_r8,   0.06_r8,   0.01_r8,   0.20_r8,  &
           0.14_r8,   0.20_r8,   0.30_r8,   0.32_r8,   0.33_r8,   0.25_r8 /) ! W/m2/ppb
 
-    do m = 1, ncfcs 
+    inv_indices(:) = -1
+    mmr_wgt(:) = 0._r8
+
+    do m = 1, ncfcs
        call cnst_get_ind(species(m), indices(m), abort=.false.)
        if (indices(m)<=0) then
-         inv_indices(m)=get_inv_ndx(species(m))
+          inv_indices(m)=get_inv_ndx(species(m))
        end if
     enddo
 
@@ -62,7 +75,20 @@ contains
 
     call pbuf_add_field(pbufname,'global',dtype_r8,(/pcols,pver/),pbf_idx)
 
-    rel_rf(:) = cfc_rf(:) / cfc_rf(1)
+    ! The summed species are mass mixing ratios, while cfc_rf is per unit volume
+    ! mixing ratio, so convert each species to CFC11-equivalent mass mixing ratio:
+    !   mmr_cfc11eq = sum_i( q_i * (mw_cfc11/mw_i) * (rf_i/rf_cfc11) )
+    do m = 1, ncfcs
+       if (indices(m)>0) then
+          mw_spc = cnst_mw(indices(m))
+       elseif (inv_indices(m)>0) then
+          mw_spc = fix_mass(inv_indices(m))
+       else
+          cycle
+       endif
+       rel_rf = cfc_rf(m) / cfc_rf(1)
+       mmr_wgt(m) = rel_rf * mw_cfc11 / mw_spc
+    enddo
 
   endsubroutine register_cfc11star
 
@@ -100,7 +126,8 @@ contains
     use cam_history,    only : outfld
     use physics_types,  only : physics_state
     use physics_buffer, only : physics_buffer_desc, pbuf_get_field, pbuf_get_chunk
-    use tracer_cnst,    only : get_cnst_data_ptr ! returns pointer to 
+    use tracer_cnst,    only : get_cnst_data_ptr ! returns pointer to prescribed (offline) tracer mmr
+    use physconst,      only : mwdry
 
     implicit none
 
@@ -114,10 +141,12 @@ contains
     real(r8), pointer :: cnst_offline(:,:)
     real(r8) :: cfc11eq_vmr(pcols)
     real(r8) :: scale_factor(pcols)
-    real(r8), parameter :: vmr2mmr = 137.35_r8/28.97_r8
+    real(r8) :: vmr2mmr
 
     if (.not.do_cfc11star) return
-    
+
+    vmr2mmr = mw_cfc11/mwdry
+
     do c = begchunk,endchunk
        lchnk = phys_state(c)%lchnk
        ncol = phys_state(c)%ncol
@@ -128,11 +157,11 @@ contains
        do m = 1, ncfcs 
           if ( indices(m)>0 ) then
              cf11star(:ncol,:) = cf11star(:ncol,:) &
-                               + phys_state(c)%q(:ncol,:,indices(m)) * rel_rf(m) 
+                               + phys_state(c)%q(:ncol,:,indices(m)) * mmr_wgt(m)
           elseif (inv_indices(m)>0) then
-             call get_cnst_data_ptr( species(m), phys_state(c), cnst_offline, pbuf_get_chunk(pbuf2d, lchnk) )              
+             call get_cnst_data_ptr( species(m), phys_state(c), cnst_offline, pbuf_get_chunk(pbuf2d, lchnk) )
              cf11star(:ncol,:) = cf11star(:ncol,:) &
-                               + cnst_offline(:ncol,:) * rel_rf(m)               
+                               + cnst_offline(:ncol,:) * mmr_wgt(m)
           endif
        enddo
 
@@ -143,13 +172,18 @@ contains
           call outfld( 'CFC11STAR0', cf11star(:ncol,:), ncol, lchnk) 
 
           ! scale according to CAM's CFC11_eq
-          scale_factor(:ncol) = (vmr2mmr*cfc11eq_vmr(:ncol))/cf11star(:ncol,pver)
+          ! (leave the column unscaled where the bottom-level sum is zero to avoid divide-by-zero)
+          where (cf11star(:ncol,pver) > 0._r8)
+             scale_factor(:ncol) = (vmr2mmr*cfc11eq_vmr(:ncol))/cf11star(:ncol,pver)
+          elsewhere
+             scale_factor(:ncol) = 1._r8
+          endwhere
           do k = 1,pver
              cf11star(:ncol,k) = scale_factor(:ncol)*cf11star(:ncol,k)
           enddo
        endif
 
-       call outfld( pbufname, cf11star(:ncol,:), ncol, lchnk) 
+       call outfld( pbufname, cf11star(:ncol,:), ncol, lchnk)
 
     enddo
 
