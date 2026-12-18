@@ -1543,11 +1543,10 @@ contains
              end select
           end do lt_loop
 
-          !  JFL - increase in dry deposition of SO2 to improve bias over US/Europe
-          !  (applied once, after the sum over land types)
-          if( trim(solsym(ispec)) == 'SO2' ) then
-             wrk(:) = wrk(:) * 2._r8
-          end if
+          ! No SO2 enhancement factor here: this routine is only called for ocean and
+          ! sea ice (drydep_fromlnd, landtypes 7-8), where surface resistance is already
+          ! zero for SO2, so the velocity is at its aerodynamic upper limit. The US/Europe
+          ! land bias the former factor targeted is handled by CLM's own SO2 factor.
 
 ! ========================================================================
 ! WSY: reactive halogen species added (original code from D. Kinnison)
