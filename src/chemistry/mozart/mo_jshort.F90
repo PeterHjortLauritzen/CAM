@@ -780,7 +780,7 @@
       if( do_diag ) then
       write(iulog,*) '-------------------------------------------------'
       write(iulog,*) 'jshort_hrates: lya,bde_o2_a,qrs(nlev) at long,lchnk = ',long,lchnk
-      write(iulog,'(1p,5g12.5)') jo2_lya(nlev),bde_o2_a(2),qrs(nlev,1)
+      write(iulog,'(1p,5g12.5)') jo2_lya(nlev),bde_o2_a(1),qrs(nlev,1)
       write(iulog,*) '-------------------------------------------------'
       end if
 !------------------------------------------------------------------------------
@@ -788,12 +788,15 @@
 !------------------------------------------------------------------------------
 !------------------------------------------------------------------------------
 !     ... Branch 1, O2 + hv => O(3P) + O(3P); wavelengths >175nm
+!     NOTE: Lyman-alpha (121.65 nm) is bin 1 of the short-wavelength (src)
+!     grid defined in the wavelength input file; if that spectral grid is
+!     ever changed, the bde_o2_a/bde_o2_b indices here must change with it.
 !------------------------------------------------------------------------------
-      qrs(:,2)  = qrs(:,2) + jo2_lya(:)*.47_r8*bde_o2_b(2)
+      qrs(:,2)  = qrs(:,2) + jo2_lya(:)*.47_r8*bde_o2_b(1)
 !------------------------------------------------------------------------------
 !     ... Branch 2, O2 + hv => O(3P) + O(1D);  wavelengths <175nm
 !------------------------------------------------------------------------------
-      qrs(:,1)  = qrs(:,1) + jo2_lya(:)*.53_r8*bde_o2_a(2)
+      qrs(:,1)  = qrs(:,1) + jo2_lya(:)*.53_r8*bde_o2_a(1)
       if( do_diag ) then
       write(iulog,*) '-------------------------------------------------'
       write(iulog,*) 'jshort_hrates: o2(1),qrs(nlev) at long,lchnk = ',long,lchnk
